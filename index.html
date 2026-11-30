@@ -836,27 +836,131 @@ function validateForm() {
   return true;
 }
 
+// ─── Google Sheet Web App URL ─────────────────────────────────
+// DEPLOY karne ke baad yahan apna URL paste karo:
+const SHEET_URL = 'https://script.google.com/macros/s/AKfycbwM-KRWSJvh4FYqCcH0qkHHXd0YOVO6mqHMFxPZHX2bhvJcg35HbMtVqxEJwNZaN799/exec';
+
+// ─── Installments collect karna ───────────────────────────────
+function collectInstallments() {
+  const list = [];
+  for (let i = 1; i <= window.installmentCount; i++) {
+    const dEl = document.getElementById(`inst_date_${i}`);
+    const aEl = document.getElementById(`inst_amount_${i}`);
+    if (dEl && aEl && aEl.value) {
+      list.push({ date: dEl.value, amount: aEl.value });
+    }
+  }
+  return JSON.stringify(list);
+}
+
+// ─── Family members collect karna ─────────────────────────────
+function collectFamilyMembers() {
+  const rows = document.querySelectorAll('#familyRows tr');
+  const list = [];
+  rows.forEach(function(row) {
+    const cells = row.querySelectorAll('select,input');
+    if (cells.length >= 7) {
+      const member = {
+        relation:  cells[0].value,
+        name:      cells[1].value,
+        age:       cells[2].value,
+        dob:       cells[3].value,
+        occupation:cells[4].value,
+        career:    cells[5].value,
+        remark:    cells[6].value
+      };
+      if (member.name || member.relation) list.push(member);
+    }
+  });
+  return JSON.stringify(list);
+}
+
 // ─── Submit ────────────────────────────────────────────────────
 function submitForm(event) {
   event.preventDefault();
   if (!validateForm()) return false;
-  const plotEl = document.getElementById('plotNumber');
+
+  const bookingId = document.getElementById('bookingIdDisplay').textContent.replace('Booking ID: ', '');
+
+  // Discount calculate karna
+  const baseTotal  = parseFloat(document.getElementById('baseTotal').value) || 0;
+  const dealAmount = parseFloat(document.getElementById('totalDealAmount').value) || 0;
+  const discount   = baseTotal > dealAmount ? (baseTotal - dealAmount) : 0;
+
+  // Poora form data
   const formData = {
-    bookingId: document.getElementById('bookingIdDisplay').textContent.replace('Booking ID: ',''),
-    customerName: document.getElementById('customerName').value,
-    phone: document.getElementById('phonePrimary').value,
-    colony: document.getElementById('colony').value,
-    plotNumber: plotEl ? plotEl.value : '',
-    totalDeal: document.getElementById('totalDealAmount').value,
-    advance: document.getElementById('advanceAmount').value,
-    timestamp: new Date().toISOString()
+    bookingId:       bookingId,
+    customerName:    document.getElementById('customerName').value,
+    mobile:          document.getElementById('phonePrimary').value,
+    alternateMobile: document.getElementById('phoneAlternate').value,
+    address:         document.getElementById('address').value,
+    nativePlace:     document.getElementById('nativePlace').value,
+    occupation:      document.getElementById('occupation').value,
+    leadSource:      document.getElementById('leadSource').value,
+    colony:          document.getElementById('colony').value,
+    plotNumber:      document.getElementById('plotNumber').value,
+    plotSize:        document.getElementById('plotSize').value,
+    plotCategory:    document.getElementById('plotCategory').value,
+    facing:          document.getElementById('facing').value,
+    bookingDate:     document.getElementById('bookingDate').value,
+    negotiatedRate:  document.getElementById('negotiatedRate').value,
+    totalDealAmount: document.getElementById('totalDealAmount').value,
+    discountAmount:  discount,
+    discountReason:  document.getElementById('discountReason').value,
+    advanceAmount:   document.getElementById('advanceAmount').value,
+    paymentMode:     document.getElementById('paymentMode').value,
+    cashComponent:   document.getElementById('cashComponent').value,
+    chequeNumber:    document.getElementById('chequeNumber').value,
+    installments:    collectInstallments(),
+    customerDob:     document.getElementById('customerDob').value,
+    anniversaryDate: document.getElementById('anniversaryDate').value,
+    familyMembers:   collectFamilyMembers(),
+    xeroxConfirmed:  document.getElementById('xeroxConfirm').checked ? 'हाँ' : 'नहीं',
+    timestamp:       new Date().toISOString()
   };
-  const subs = JSON.parse(localStorage.getItem('booking_submissions') || '[]');
-  subs.push(formData);
-  localStorage.setItem('booking_submissions', JSON.stringify(subs));
-  document.querySelector('#successMessage strong').textContent = formData.bookingId;
-  document.getElementById('successModal').classList.add('active');
+
+  // ── LocalStorage backup (offline bhi kaam kare) ──────────────
+  try {
+    const subs = JSON.parse(localStorage.getItem('booking_submissions') || '[]');
+    subs.push(formData);
+    localStorage.setItem('booking_submissions', JSON.stringify(subs));
+  } catch(e) {}
+
+  // ── Google Sheet mein POST ────────────────────────────────────
+  if (SHEET_URL && SHEET_URL !== 'YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE') {
+    // Submit button disable karo (double-submit rok)
+    const submitBtn = document.querySelector('.btn-primary[onclick]');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '⏳ जमा हो रहा है...'; }
+
+    fetch(SHEET_URL, {
+      method: 'POST',
+      mode: 'no-cors',  // GAS web app ke liye zaruri
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(formData)
+    })
+    .then(function() {
+      // no-cors mein response nahi milta, isliye success maan lo
+      showSuccess(bookingId);
+    })
+    .catch(function(err) {
+      // Network error — localStorage mein save ho chuka hai, offline mode
+      console.warn('Sheet submit error (data localStorage mein hai):', err);
+      showSuccess(bookingId);
+    })
+    .finally(function() {
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '✓ अप्रूवल के लिए जमा करें'; }
+    });
+  } else {
+    // URL set nahi hua — sirf localStorage
+    showSuccess(bookingId);
+  }
+
   return false;
+}
+
+function showSuccess(bookingId) {
+  document.querySelector('#successMessage strong').textContent = bookingId;
+  document.getElementById('successModal').classList.add('active');
 }
 
 // ─── Draft save/load ───────────────────────────────────────────
